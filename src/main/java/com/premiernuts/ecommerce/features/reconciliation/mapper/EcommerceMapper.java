@@ -1,8 +1,11 @@
 package com.premiernuts.ecommerce.features.reconciliation.mapper;
 
+import com.premiernuts.ecommerce.core.constants.CommonConstants;
 import com.premiernuts.ecommerce.core.enums.EReconcileStatus;
 import com.premiernuts.ecommerce.core.enums.ETaxBasis;
+import com.premiernuts.ecommerce.core.utils.MessageHelper;
 import com.premiernuts.ecommerce.core.utils.StringHelper;
+import com.premiernuts.ecommerce.features.reconciliation.constants.EcommerceConstants;
 import com.premiernuts.ecommerce.features.reconciliation.dto.ImportBatchDTO;
 import com.premiernuts.ecommerce.features.reconciliation.dto.InvoiceRowDTO;
 import com.premiernuts.ecommerce.features.reconciliation.dto.ReconciliationRowDTO;
@@ -27,8 +30,8 @@ import java.util.StringJoiner;
 @Component
 public class EcommerceMapper {
 
-    private static final ZoneOffset VN_OFFSET = ZoneOffset.ofHours(7);
-    private static final DateTimeFormatter DATE_VN = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final ZoneOffset VN_OFFSET = ZoneOffset.ofHours(CommonConstants.VN_TIMEZONE_OFFSET_HOURS);
+    private static final DateTimeFormatter DATE_VN = DateTimeFormatter.ofPattern(EcommerceConstants.DATE_PATTERN_VN);
 
     public ImportBatchDTO toBatchDTO(EcomImportBatch entity) {
         ImportBatchDTO dto = new ImportBatchDTO();
@@ -88,9 +91,9 @@ public class EcommerceMapper {
             row.setFirstLineOfOrder(true);
             row.setOrderItemCount(1);
             row.setDeliveredDate(deliveredDate);
-            row.setProductName("(Chưa có dòng sản phẩm từ file Đơn hàng)");
+            row.setProductName(MessageHelper.getMessage(EcommerceConstants.MSG_MISSING_ORDER_ITEMS));
             row.setQuantity(order.getTotalQuantity());
-            row.setUnit("Gói");
+            row.setUnit(MessageHelper.getMessage(EcommerceConstants.MSG_DEFAULT_UNIT));
             row.setOriginalPrice(order.getOriginalPriceTotal());
             row.setSellerDiscount(order.getSellerDiscountTotal());
             row.setPlatformVoucher(order.getPlatformVoucherTotal());
@@ -172,7 +175,7 @@ public class EcommerceMapper {
 
         StringJoiner productNames = new StringJoiner(" + ");
         StringJoiner skuCodes = new StringJoiner(", ");
-        String unit = "Gói";
+        String unit = MessageHelper.getMessage(EcommerceConstants.MSG_DEFAULT_UNIT);
         if (items != null && !items.isEmpty()) {
             unit = items.get(0).getUnit();
             for (EcomOrderItem item : items) {
@@ -189,7 +192,6 @@ public class EcommerceMapper {
         dto.setUnit(unit);
         dto.setQuantity(order.getTotalQuantity());
 
-        // Giá sau CK người bán - tham chiếu = Giá gốc - Giảm giá người bán
         BigDecimal refPrice = order.getOriginalPriceTotal().subtract(order.getSellerDiscountTotal());
         dto.setReferencePriceAfterSellerDiscount(refPrice);
         dto.setBuyerPaid(order.getBuyerPaidTotal());
@@ -217,23 +219,23 @@ public class EcommerceMapper {
         boolean missingTaxBasis = StringHelper.isBlank(order.getTaxBasis());
         boolean missingVatRate = !ETaxBasis.NO_VAT.name().equals(order.getTaxBasis()) && order.getVatRate() == null;
         if (missingTaxBasis || missingVatRate) {
-            return "Chốt giá và thuế";
+            return MessageHelper.getMessage(EcommerceConstants.MSG_INVOICE_PENDING_TAX);
         }
         if (!Boolean.TRUE.equals(order.getBuyerVerified())) {
-            return "Kiểm tra thông tin người mua";
+            return MessageHelper.getMessage(EcommerceConstants.MSG_INVOICE_PENDING_BUYER);
         }
         if (order.getInvoiceDate() == null) {
-            return "Điền ngày lập thực tế";
+            return MessageHelper.getMessage(EcommerceConstants.MSG_INVOICE_PENDING_DATE);
         }
         if (StringHelper.isBlank(order.getInvoiceNumber())) {
-            return "Chưa ghi số hóa đơn";
+            return MessageHelper.getMessage(EcommerceConstants.MSG_INVOICE_PENDING_NUMBER);
         }
-        return "Đã ghi số HĐ – kiểm tra phát hành";
+        return MessageHelper.getMessage(EcommerceConstants.MSG_INVOICE_DONE);
     }
 
     private String buildSourceStatusLabel(EcomOrder order, boolean isFirstLine, int itemCount, int firstRowNo) {
         if (!isFirstLine) {
-            return "Phí và QT tại dòng " + firstRowNo;
+            return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_FEE_AT_ROW, firstRowNo);
         }
         String status = order.getReconcileStatus();
         if (EReconcileStatus.SETTLED.name().equals(status)) {
@@ -242,41 +244,42 @@ public class EcommerceMapper {
                 dateStr = " " + order.getSettledAt().format(DATE_VN);
             }
             if (itemCount > 1) {
-                return "QT cả đơn" + dateStr;
+                return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_SETTLED_MULTI, dateStr);
             }
-            return "Đã QT" + dateStr;
+            return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_SETTLED, dateStr);
         }
         if (EReconcileStatus.DELIVERED_NO_INCOME.name().equals(status)) {
             if (order.getOriginalPriceTotal().compareTo(BigDecimal.ZERO) == 0) {
-                return "Đã giao • 0 đ • chưa có IN";
+                return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_DELIVERED_ZERO_NO_IN);
             }
-            return "Đã giao • chưa có IN";
+            return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_DELIVERED_NO_IN);
         }
         if (EReconcileStatus.CANCELLED_REFUNDED.name().equals(status)) {
             String dateStr = "";
             if (order.getSettledAt() != null) {
                 dateStr = " " + order.getSettledAt().format(DATE_VN);
             }
-            return "Hủy • hoàn hết" + dateStr;
+            return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_CANCELLED_REFUNDED, dateStr);
         }
         if (EReconcileStatus.CANCELLED_NO_INCOME.name().equals(status)) {
-            return "Đã hủy • chưa có IN";
+            return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_CANCELLED_NO_IN);
         }
-        return "Đang vận chuyển";
+        return MessageHelper.getMessage(EcommerceConstants.MSG_STATUS_IN_TRANSIT);
     }
 
     private String buildSourceTraceLabel(EcomOrder order, Integer itemSourceRow, BigDecimal shippingFee) {
         StringJoiner joiner = new StringJoiner(" • ");
         if (itemSourceRow != null) {
-            joiner.add("ĐH " + itemSourceRow);
+            joiner.add(MessageHelper.getMessage(EcommerceConstants.MSG_TRACE_ORDER, itemSourceRow));
         } else if (StringHelper.isNotBlank(order.getOrderSourceRows())) {
-            joiner.add("ĐH " + order.getOrderSourceRows());
+            joiner.add(MessageHelper.getMessage(EcommerceConstants.MSG_TRACE_ORDER, order.getOrderSourceRows()));
         }
         if (order.getIncomeSourceRow() != null) {
-            joiner.add("IN " + order.getIncomeSourceRow());
+            joiner.add(MessageHelper.getMessage(EcommerceConstants.MSG_TRACE_INCOME, order.getIncomeSourceRow()));
         }
         if (shippingFee != null && shippingFee.compareTo(BigDecimal.ZERO) > 0) {
-            joiner.add("VC " + shippingFee.setScale(0, RoundingMode.HALF_UP).toPlainString());
+            String formattedShip = shippingFee.setScale(0, RoundingMode.HALF_UP).toPlainString();
+            joiner.add(MessageHelper.getMessage(EcommerceConstants.MSG_TRACE_SHIPPING, formattedShip));
         }
         return joiner.toString();
     }

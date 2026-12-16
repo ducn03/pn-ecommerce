@@ -1,6 +1,7 @@
 package com.premiernuts.ecommerce.features.reconciliation.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.premiernuts.ecommerce.core.constants.CommonConstants;
 import com.premiernuts.ecommerce.core.enums.EChannel;
 import com.premiernuts.ecommerce.core.enums.EImportFileType;
 import com.premiernuts.ecommerce.core.enums.EReconcileStatus;
@@ -8,7 +9,9 @@ import com.premiernuts.ecommerce.core.enums.EStatus;
 import com.premiernuts.ecommerce.core.enums.ETaxBasis;
 import com.premiernuts.ecommerce.core.exception.ErrorCodes;
 import com.premiernuts.ecommerce.core.exception.PnException;
+import com.premiernuts.ecommerce.core.utils.MessageHelper;
 import com.premiernuts.ecommerce.core.utils.StringHelper;
+import com.premiernuts.ecommerce.features.reconciliation.constants.EcommerceConstants;
 import com.premiernuts.ecommerce.features.reconciliation.dto.BulkTaxUpdateDTO;
 import com.premiernuts.ecommerce.features.reconciliation.dto.ImportBatchDTO;
 import com.premiernuts.ecommerce.features.reconciliation.dto.ImportResultDTO;
@@ -42,7 +45,6 @@ import com.premiernuts.ecommerce.jpa.repository.EcomSkuMappingRepository;
 import com.premiernuts.ecommerce.jpa.repository.EcomWithdrawalRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Sort;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -63,7 +65,7 @@ import java.util.StringJoiner;
 @RequiredArgsConstructor
 public class EcommerceServiceImpl implements EcommerceService {
 
-    private static final ZoneOffset VN_OFFSET = ZoneOffset.ofHours(7);
+    private static final ZoneOffset VN_OFFSET = ZoneOffset.ofHours(CommonConstants.VN_TIMEZONE_OFFSET_HOURS);
 
     private final EcomOrderRepository orderRepository;
     private final EcomOrderItemRepository orderItemRepository;
@@ -106,7 +108,7 @@ public class EcommerceServiceImpl implements EcommerceService {
             orderBatch.setCompanyId(companyId);
             orderBatch.setChannel(channel);
             orderBatch.setFileType(EImportFileType.ORDER_SKU_LIST.name());
-            orderBatch.setFileName(resolveFileName(orderFile.getOriginalFilename(), "OrderSKUList.xlsx"));
+            orderBatch.setFileName(resolveFileName(orderFile.getOriginalFilename(), EcommerceConstants.DEFAULT_ORDER_FILENAME));
             orderBatch.setTotalRows(parsedOrders.size());
             orderBatch.setUploadedBy(userId);
             orderBatch.setUploadedByName(username);
@@ -230,7 +232,7 @@ public class EcommerceServiceImpl implements EcommerceService {
                     } else {
                         item.setCanonicalCode(r.getSellerSku());
                         item.setProductName(resolveFallbackProductName(r.getProductName(), r.getVariation()));
-                        item.setUnit("Gói");
+                        item.setUnit(MessageHelper.getMessage(EcommerceConstants.MSG_DEFAULT_UNIT));
                     }
 
                     item.setVariation(r.getVariation());
@@ -272,7 +274,10 @@ public class EcommerceServiceImpl implements EcommerceService {
             orderBatch.setInsertedCount(inserted);
             orderBatch.setUpdatedCount(updated);
             orderBatch.setDiscrepancyCount(disc);
-            orderBatch.setSummaryNote("Nhập " + groupedByOrder.size() + " đơn (" + parsedOrders.size() + " dòng SKU): thêm mới " + inserted + ", cập nhật " + updated);
+            orderBatch.setSummaryNote(MessageHelper.getMessage(
+                    EcommerceConstants.MSG_IMPORT_ORDER_SUMMARY,
+                    groupedByOrder.size(), parsedOrders.size(), inserted, updated
+            ));
             importBatchRepository.save(orderBatch);
 
             result.setOrderRowsProcessed(parsedOrders.size());
@@ -296,7 +301,7 @@ public class EcommerceServiceImpl implements EcommerceService {
             incomeBatch.setCompanyId(companyId);
             incomeBatch.setChannel(channel);
             incomeBatch.setFileType(EImportFileType.INCOME.name());
-            incomeBatch.setFileName(resolveFileName(incomeFile.getOriginalFilename(), "Income.xlsx"));
+            incomeBatch.setFileName(resolveFileName(incomeFile.getOriginalFilename(), EcommerceConstants.DEFAULT_INCOME_FILENAME));
             incomeBatch.setTotalRows(incomeRows.size());
             incomeBatch.setUploadedBy(userId);
             incomeBatch.setUploadedByName(username);
@@ -387,7 +392,10 @@ public class EcommerceServiceImpl implements EcommerceService {
             incomeBatch.setInsertedCount(insertedFromIncome);
             incomeBatch.setUpdatedCount(matched);
             incomeBatch.setDiscrepancyCount(disc);
-            incomeBatch.setSummaryNote("Khớp quyết toán " + matched + " đơn, tạo mới " + insertedFromIncome + ", rút tiền " + withdrawalCount + " dòng");
+            incomeBatch.setSummaryNote(MessageHelper.getMessage(
+                    EcommerceConstants.MSG_IMPORT_INCOME_SUMMARY,
+                    matched, insertedFromIncome, withdrawalCount
+            ));
             importBatchRepository.save(incomeBatch);
 
             result.setIncomeRowsProcessed(incomeRows.size());
@@ -397,7 +405,7 @@ public class EcommerceServiceImpl implements EcommerceService {
         }
 
         result.setDiscrepancyOrders(discrepancyTotal);
-        result.setMessage("Đã nhập và đối chiếu dữ liệu TikTok Shop thành công.");
+        result.setMessage(MessageHelper.getMessage(EcommerceConstants.MSG_IMPORT_SUCCESS));
         return result;
     }
 
@@ -494,8 +502,11 @@ public class EcommerceServiceImpl implements EcommerceService {
     @Override
     @Transactional
     public InvoiceRowDTO updateInvoice(Long orderRecordId, UpdateInvoiceDTO request) {
-        EcomOrder order = orderRepository.findById(orderRecordId)
-                .orElseThrow(() -> new PnException(ErrorCodes.NOT_FOUND.ORDER_NOT_FOUND));
+        Optional<EcomOrder> orderOpt = orderRepository.findById(orderRecordId);
+        if (orderOpt.isEmpty()) {
+            throw new PnException(ErrorCodes.NOT_FOUND.ORDER_NOT_FOUND);
+        }
+        EcomOrder order = orderOpt.get();
 
         order.setBuyerInvoiceName(StringHelper.trimToNull(request.getBuyerInvoiceName()));
         order.setBuyerInvoiceAddress(StringHelper.trimToNull(request.getBuyerInvoiceAddress()));
@@ -586,8 +597,11 @@ public class EcommerceServiceImpl implements EcommerceService {
     @Override
     @Transactional
     public SkuMappingDTO updateSkuMapping(Long id, SaveSkuMappingDTO request) {
-        EcomSkuMapping entity = skuMappingRepository.findById(id)
-                .orElseThrow(() -> new PnException(ErrorCodes.NOT_FOUND.SKU_MAPPING_NOT_FOUND));
+        Optional<EcomSkuMapping> mappingOpt = skuMappingRepository.findById(id);
+        if (mappingOpt.isEmpty()) {
+            throw new PnException(ErrorCodes.NOT_FOUND.SKU_MAPPING_NOT_FOUND);
+        }
+        EcomSkuMapping entity = mappingOpt.get();
         String sellerSku = StringHelper.toUpperCase(request.getSellerSku());
         entity.setSellerSku(sellerSku);
         applySkuMappingFields(entity, request, sellerSku);
@@ -618,7 +632,7 @@ public class EcommerceServiceImpl implements EcommerceService {
         if (StringHelper.isNotBlank(request.getUnit())) {
             entity.setUnit(StringHelper.trim(request.getUnit()));
         } else {
-            entity.setUnit("Gói");
+            entity.setUnit(MessageHelper.getMessage(EcommerceConstants.MSG_DEFAULT_UNIT));
         }
         entity.setDefaultVatRate(request.getDefaultVatRate());
         entity.setNote(StringHelper.trimToNull(request.getNote()));
@@ -713,32 +727,29 @@ public class EcommerceServiceImpl implements EcommerceService {
         String st = StringHelper.toLowerCase(order.getOrderStatus());
         String sub = StringHelper.toLowerCase(order.getOrderSubstatus());
         String cancelType = StringHelper.toLowerCase(order.getCancelReturnType());
-        return st.contains("hủy") || st.contains("cancel")
-                || sub.contains("hủy") || sub.contains("cancel")
-                || cancelType.contains("cancel")
+        return st.contains(EcommerceConstants.KW_CANCEL_VI) || st.contains(EcommerceConstants.KW_CANCEL_EN)
+                || sub.contains(EcommerceConstants.KW_CANCEL_VI) || sub.contains(EcommerceConstants.KW_CANCEL_EN)
+                || cancelType.contains(EcommerceConstants.KW_CANCEL_EN)
                 || order.getCancelledAt() != null;
     }
 
     private boolean isDeliveredStatus(String status, String substatus) {
         String st = StringHelper.toLowerCase(status);
         String sub = StringHelper.toLowerCase(substatus);
-        return st.contains("hoàn tất") || st.contains("completed")
-                || sub.contains("đã giao") || sub.contains("delivered")
-                || sub.contains("hoàn tất");
+        return st.contains(EcommerceConstants.KW_COMPLETED_VI) || st.contains(EcommerceConstants.KW_COMPLETED_EN)
+                || sub.contains(EcommerceConstants.KW_DELIVERED_VI) || sub.contains(EcommerceConstants.KW_DELIVERED_EN)
+                || sub.contains(EcommerceConstants.KW_COMPLETED_VI);
     }
 
     private List<EcomOrder> queryOrders(Long companyId, ReconciliationSearchDTO search) {
         String channel = resolveChannel(search.getChannel());
-        Specification<EcomOrder> spec = EcomOrderSpecification.buildSearchSpec(
-                companyId,
-                channel,
-                search.getReconcileStatus(),
-                search.getOnlyDiscrepancy(),
-                search.getFromDate(),
-                search.getToDate(),
-                search.getKeyword()
+        Sort sort = Sort.by(
+                Sort.Direction.DESC,
+                EcommerceConstants.SORT_DELIVERED_AT,
+                EcommerceConstants.SORT_ORDER_CREATED_AT,
+                EcommerceConstants.SORT_ID
         );
-        return orderRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "deliveredAt", "orderCreatedAt", "id"));
+        return orderRepository.findAll(EcomOrderSpecification.filter(companyId, channel, search), sort);
     }
 
     private Map<Long, List<EcomOrderItem>> loadItemsMap(List<EcomOrder> orders) {
@@ -808,12 +819,12 @@ public class EcommerceServiceImpl implements EcommerceService {
 
     private String serializeFees(Map<String, BigDecimal> fees) {
         if (fees == null || fees.isEmpty()) {
-            return "{}";
+            return EcommerceConstants.EMPTY_JSON;
         }
         try {
             return objectMapper.writeValueAsString(fees);
         } catch (Exception e) {
-            return "{}";
+            return EcommerceConstants.EMPTY_JSON;
         }
     }
 }

@@ -7,6 +7,7 @@ import com.premiernuts.ecommerce.core.enums.EPermission;
 import com.premiernuts.ecommerce.core.security.UserContext;
 import com.premiernuts.ecommerce.core.security.UserPrincipal;
 import com.premiernuts.ecommerce.core.utils.ResponseUtils;
+import com.premiernuts.ecommerce.features.reconciliation.constants.EcommerceConstants;
 import com.premiernuts.ecommerce.features.reconciliation.constants.EcommerceEndpoints;
 import com.premiernuts.ecommerce.features.reconciliation.dto.BulkTaxUpdateDTO;
 import com.premiernuts.ecommerce.features.reconciliation.dto.ImportBatchDTO;
@@ -58,12 +59,12 @@ public class EcommerceController {
         UserPrincipal principal = UserContext.get();
         Long companyId = resolveCompanyId(principal);
         Long userId = null;
-        String username = "system";
+        String username = CommonConstants.SYSTEM_USERNAME;
         if (principal != null) {
             userId = principal.getUserId();
             username = principal.getUsername();
         }
-        ImportResultDTO result = ecommerceService.importTikTokFiles(orderFile, incomeFile, companyId, userId, username);
+        var result = ecommerceService.importTikTokFiles(orderFile, incomeFile, companyId, userId, username);
         return ResponseUtils.toSuccess(result);
     }
 
@@ -71,7 +72,8 @@ public class EcommerceController {
     @LogActivity(requireAuth = true, permissions = {EPermission.Names.ECOMMERCE_VIEW, EPermission.Names.FINANCE_VIEW})
     public ResponseEntity<ResponseData<List<ImportBatchDTO>>> getImportBatches() {
         Long companyId = resolveCompanyId(UserContext.get());
-        return ResponseUtils.toSuccess(ecommerceService.getImportBatches(companyId));
+        var result = ecommerceService.getImportBatches(companyId);
+        return ResponseUtils.toSuccess(result);
     }
 
     @GetMapping(EcommerceEndpoints.RECONCILIATION)
@@ -80,7 +82,8 @@ public class EcommerceController {
             @ModelAttribute ReconciliationSearchDTO search
     ) {
         Long companyId = resolveCompanyId(UserContext.get());
-        return ResponseUtils.toSuccess(ecommerceService.getReconciliation(companyId, search));
+        var result = ecommerceService.getReconciliation(companyId, search);
+        return ResponseUtils.toSuccess(result);
     }
 
     @GetMapping(EcommerceEndpoints.INVOICES)
@@ -89,7 +92,8 @@ public class EcommerceController {
             @ModelAttribute ReconciliationSearchDTO search
     ) {
         Long companyId = resolveCompanyId(UserContext.get());
-        return ResponseUtils.toSuccess(ecommerceService.getInvoices(companyId, search));
+        var result = ecommerceService.getInvoices(companyId, search);
+        return ResponseUtils.toSuccess(result);
     }
 
     @PutMapping(EcommerceEndpoints.INVOICE_BY_ID)
@@ -99,14 +103,16 @@ public class EcommerceController {
             @RequestBody UpdateInvoiceDTO request
     ) {
         ecommerceValidator.validateUpdateInvoice(request);
-        return ResponseUtils.toSuccess(ecommerceService.updateInvoice(id, request));
+        var result = ecommerceService.updateInvoice(id, request);
+        return ResponseUtils.toSuccess(result);
     }
 
     @PatchMapping(EcommerceEndpoints.INVOICE_BULK_TAX)
     @LogActivity(requireAuth = true, permissions = {EPermission.Names.ECOMMERCE_MANAGE, EPermission.Names.FINANCE_MANAGE})
     public ResponseEntity<ResponseData<Integer>> bulkUpdateTax(@RequestBody BulkTaxUpdateDTO request) {
         ecommerceValidator.validateBulkTaxUpdate(request);
-        return ResponseUtils.toSuccess(ecommerceService.bulkUpdateTax(request));
+        var updatedCount = ecommerceService.bulkUpdateTax(request);
+        return ResponseUtils.toSuccess(updatedCount);
     }
 
     @GetMapping(EcommerceEndpoints.EXPORT_TIKTOK)
@@ -116,10 +122,10 @@ public class EcommerceController {
         byte[] content = ecommerceService.exportTikTokWorkbook(companyId, search);
 
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+        headers.setContentType(MediaType.parseMediaType(EcommerceConstants.XLSX_CONTENT_TYPE));
         headers.setContentDisposition(
                 ContentDisposition.attachment()
-                        .filename("PremierNuts_TikTok_DoiChieu_HoaDon.xlsx", StandardCharsets.UTF_8)
+                        .filename(EcommerceConstants.EXPORT_TIKTOK_FILENAME, StandardCharsets.UTF_8)
                         .build()
         );
         return ResponseEntity.ok().headers(headers).body(content);
@@ -131,7 +137,8 @@ public class EcommerceController {
             @RequestParam(required = false) String channel
     ) {
         Long companyId = resolveCompanyId(UserContext.get());
-        return ResponseUtils.toSuccess(ecommerceService.getSkuMappings(companyId, channel));
+        var result = ecommerceService.getSkuMappings(companyId, channel);
+        return ResponseUtils.toSuccess(result);
     }
 
     @PostMapping(EcommerceEndpoints.SKU_MAPPINGS)
@@ -139,7 +146,8 @@ public class EcommerceController {
     public ResponseEntity<ResponseData<SkuMappingDTO>> createSkuMapping(@RequestBody SaveSkuMappingDTO request) {
         ecommerceValidator.validateSaveSkuMapping(request);
         Long companyId = resolveCompanyId(UserContext.get());
-        return ResponseUtils.toSuccess(ecommerceService.createSkuMapping(companyId, request));
+        var result = ecommerceService.createSkuMapping(companyId, request);
+        return ResponseUtils.toSuccess(result);
     }
 
     @PutMapping(EcommerceEndpoints.SKU_MAPPING_BY_ID)
@@ -149,7 +157,8 @@ public class EcommerceController {
             @RequestBody SaveSkuMappingDTO request
     ) {
         ecommerceValidator.validateSaveSkuMapping(request);
-        return ResponseUtils.toSuccess(ecommerceService.updateSkuMapping(id, request));
+        var result = ecommerceService.updateSkuMapping(id, request);
+        return ResponseUtils.toSuccess(result);
     }
 
     @GetMapping(EcommerceEndpoints.WITHDRAWALS)
@@ -158,7 +167,8 @@ public class EcommerceController {
             @RequestParam(required = false) String channel
     ) {
         Long companyId = resolveCompanyId(UserContext.get());
-        return ResponseUtils.toSuccess(ecommerceService.getWithdrawals(companyId, channel));
+        var result = ecommerceService.getWithdrawals(companyId, channel);
+        return ResponseUtils.toSuccess(result);
     }
 
     private Long resolveCompanyId(UserPrincipal principal) {
