@@ -1,0 +1,125 @@
+package com.premiernuts.ecommerce.core.aop;
+
+import com.premiernuts.ecommerce.core.constants.SecurityConstants;
+import com.premiernuts.ecommerce.core.exception.ErrorCodes;
+import com.premiernuts.ecommerce.core.exception.PnException;
+import com.premiernuts.ecommerce.core.security.JwtHelper;
+import com.premiernuts.ecommerce.core.security.UserContext;
+import com.premiernuts.ecommerce.core.security.UserPrincipal;
+import com.premiernuts.ecommerce.core.utils.DateTimeHelper;
+import com.premiernuts.ecommerce.core.utils.StringHelper;
+import io.jsonwebtoken.ExpiredJwtException;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+import java.util.List;
+
+@Slf4j
+@Aspect
+@Order(1)
+@Component
+public class LogActivityAspect {
+
+    private final JwtHelper jwtHelper;
+
+    public LogActivityAspect(JwtHelper jwtHelper) {
+        this.jwtHelper = jwtHelper;
+    }
+
+    @Around("@annotation(logActivity)")
+    public Object handle(ProceedingJoinPoint point, LogActivity logActivity) throws Throwable {
+        long startTime = DateTimeHelper.currentTimeMillis();
+
+        ServletRequestAttributes attributes = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+        HttpServletRequest request = null;
+        if (attributes != null) {
+            request = attributes.getRequest();
+        }
+
+        String path = "UNKNOWN";
+        String method = "UNKNOWN";
+        if (request != null) {
+            path = request.getRequestURI();
+            method = request.getMethod();
+        }
+
+        try {
+            if (logActivity.requireAuth() && request != null) {
+                authorizeRequest(request, logActivity.permissions());
+            }
+
+            Object result = point.proceed();
+            long duration = DateTimeHelper.currentTimeMillis() - startTime;
+
+            UserPrincipal current = UserContext.get();
+            String userTag = "ANONYMOUS";
+            if (current != null && current.getUsername() != null) {
+                userTag = current.getUsername();
+            }
+
+            // Ghi log hiệu năng nhẹ, KHÔNG serialize toàn bộ body response để tránh memory heap spike
+            log.info("[LogActivity] [{} {}] duration={}ms | user={}", method, path, duration, userTag);
+
+            return result;
+        } catch (PnException e) {
+            log.warn("[LogActivity] [{} {}] PnException: [code={}] {}", method, path, e.getErrorCode(), e.getErrorMessage());
+            throw e;
+        } catch (Throwable t) {
+            log.error("[LogActivity] [{} {}] Unhandled error: {}", method, path, t.getMessage());
+            throw t;
+        } finally {
+            UserContext.clear();
+        }
+    }
+
+    private void authorizeRequest(HttpServletRequest request, String[] requiredPermissions) {
+        String authHeader = request.getHeader(SecurityConstants.HEADER_AUTHORIZATION);
+        if (authHeader == null || !authHeader.startsWith(SecurityConstants.BEARER_PREFIX)) {
+            throw new PnException(ErrorCodes.UNAUTHORIZED.UNAUTHORIZED);
+        }
+
+        String token = StringHelper.trim(authHeader.substring(SecurityConstants.BEARER_PREFIX.length()));
+        try {
+            // Tối ưu đơn lượt (Single-pass parsing): Trích xuất UserPrincipal 1 lần duy nhất
+            UserPrincipal principal = jwtHelper.extractPrincipal(token);
+
+            if (principal == null || principal.getUserId() == null || principal.getUsername() == null) {
+                throw new PnException(ErrorCodes.UNAUTHORIZED.TOKEN_INVALID);
+            }
+
+            // Kiểm tra phân quyền hoàn toàn bằng PBAC (Permission-Based Access Control)
+            if (requiredPermissions != null && requiredPermissions.length > 0) {
+                boolean hasPerm = false;
+                List<String> permissions = principal.getPermissions();
+                if (permissions != null) {
+                    for (String reqPerm : requiredPermissions) {
+                        if (reqPerm != null && (permissions.contains(SecurityConstants.WILDCARD_PERMISSION) || permissions.contains(reqPerm))) {
+                            hasPerm = true;
+                            break;
+                        }
+                    }
+                }
+                if (!hasPerm) {
+                    throw new PnException(ErrorCodes.FORBIDDEN.ACCESS_DENIED);
+                }
+            }
+
+            UserContext.set(principal);
+            request.setAttribute(SecurityConstants.REQ_ATTR_USER_PRINCIPAL, principal);
+            request.setAttribute(SecurityConstants.REQ_ATTR_USER_ID, principal.getUserId());
+        } catch (ExpiredJwtException e) {
+            throw new PnException(ErrorCodes.UNAUTHORIZED.TOKEN_EXPIRED);
+        } catch (PnException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new PnException(ErrorCodes.UNAUTHORIZED.TOKEN_INVALID);
+        }
+    }
+}
