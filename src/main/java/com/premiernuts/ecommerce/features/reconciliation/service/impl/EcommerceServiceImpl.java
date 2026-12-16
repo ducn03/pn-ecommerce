@@ -1,6 +1,5 @@
 package com.premiernuts.ecommerce.features.reconciliation.service.impl;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.premiernuts.ecommerce.core.constants.CommonConstants;
 import com.premiernuts.ecommerce.core.enums.EChannel;
 import com.premiernuts.ecommerce.core.enums.EImportFileType;
@@ -9,6 +8,7 @@ import com.premiernuts.ecommerce.core.enums.EStatus;
 import com.premiernuts.ecommerce.core.enums.ETaxBasis;
 import com.premiernuts.ecommerce.core.exception.ErrorCodes;
 import com.premiernuts.ecommerce.core.exception.PnException;
+import com.premiernuts.ecommerce.core.utils.JsonHelper;
 import com.premiernuts.ecommerce.core.utils.MessageHelper;
 import com.premiernuts.ecommerce.core.utils.StringHelper;
 import com.premiernuts.ecommerce.features.reconciliation.constants.EcommerceConstants;
@@ -75,7 +75,6 @@ public class EcommerceServiceImpl implements EcommerceService {
     private final TikTokExcelParser tikTokExcelParser;
     private final TikTokExcelExporter tikTokExcelExporter;
     private final EcommerceMapper ecommerceMapper;
-    private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
     @Transactional
@@ -821,10 +820,10 @@ public class EcommerceServiceImpl implements EcommerceService {
         if (fees == null || fees.isEmpty()) {
             return EcommerceConstants.EMPTY_JSON;
         }
-        try {
-            return objectMapper.writeValueAsString(fees);
-        } catch (Exception e) {
-            return EcommerceConstants.EMPTY_JSON;
+        String json = JsonHelper.toJson(fees);
+        if (StringHelper.isNotBlank(json)) {
+            return json;
         }
+        return EcommerceConstants.EMPTY_JSON;
     }
 }
